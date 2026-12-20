@@ -65,11 +65,13 @@ fun App() {
     val prefs = remember { Prefs(ctx) }
     val st by Tracker.state.collectAsState()
     var showSettings by remember { mutableStateOf(!prefs.ready) }
+    var showHistory by remember { mutableStateOf(false) }
     when {
         showSettings -> SettingsScreen(prefs) { showSettings = false }
         st.active -> LiveScreen(st)
         st.finished -> SummaryScreen(st, prefs)
-        else -> HomeScreen(prefs) { showSettings = true }
+        showHistory -> HistoryScreen(prefs) { showHistory = false }
+        else -> HomeScreen(prefs, { showSettings = true }, { showHistory = true })
     }
 }
 
@@ -117,7 +119,7 @@ fun nextMilestone(total: Double, list: JSONArray?): Int? {
 // ------------------------------------------------------------------ home
 
 @Composable
-fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
+fun HomeScreen(prefs: Prefs, openSettings: () -> Unit, openHistory: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<JSONObject?>(null) }
@@ -164,6 +166,7 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Yuzu Tracker", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Pink, modifier = Modifier.weight(1f))
+            TextButton(onClick = openHistory) { Text("History", color = Pink) }
             TextButton(onClick = openSettings) { Text("Settings", color = Muted) }
         }
         if (err.isNotEmpty()) Text(err, color = Pink)
@@ -290,12 +293,10 @@ fun LiveScreen(st: Snap) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = Pink, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, modifier = Modifier.weight(1f))
-            val gps = when {
-                st.gpsAgeMs < 0 -> "Waiting for GPS"
-                st.gpsAgeMs > 10_000 -> "GPS lost"
-                else -> "GPS ±${st.gpsAcc.toInt()} m"
-            }
-            Text(gps, color = if (st.gpsAgeMs in 0..10_000) Good else Muted, fontSize = 13.sp)
+            if (st.locked && st.gpsAgeMs in 0..10_000) Text("GPS ±${st.gpsAcc.toInt()} m", color = Good, fontSize = 13.sp)
+        }
+        yuzuGpsLine(st)?.let { msg ->
+            Box2 { Text(msg, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         }
         if (st.paused) Text("PAUSED", color = Pink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
 
@@ -386,6 +387,7 @@ fun SummaryScreen(st: Snap, prefs: Prefs) {
     var result by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(Tracker.defaultName()) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -402,10 +404,15 @@ fun SummaryScreen(st: Snap, prefs: Prefs) {
 
         val r = result
         if (r == null) {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(80) },
+                label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
             if (status.isNotEmpty()) Text(status, color = Muted)
             BigButton(if (busy) "SAVING…" else "SAVE", Modifier.fillMaxWidth()) {
                 if (busy) return@BigButton
                 busy = true
+                Tracker.name = name
                 val j = Tracker.toJson()
                 Store.save(ctx, j)
                 scope.launch {
@@ -515,5 +522,194 @@ fun SettingsScreen(prefs: Prefs, close: () -> Unit) {
         }
         if (!prefs.ready) Text("The dashboard key is the DASHBOARD_KEY from the Running Coach tool's settings in Open WebUI.", color = Muted)
         Spacer(Modifier.height(30.dp))
+    }
+}
+
+// ------------------------------------------------------------------ Yuzu's GPS lines
+
+/** What Yuzu says about GPS while it isn't simply working. Null when all is well. */
+fun yuzuGpsLine(st: Snap): String? = when {
+    st.locationOff -> "Your phone's location is off, silly. Switch it on so I can find you!"
+    !st.locked && st.waitMs >= 60_000 -> "Still can't find the sky. Are you indoors? Pop outside for me! The clock hasn't started, so no time is wasted."
+    !st.locked && st.roughAcc > 0 -> "I can roughly see you (about ${st.roughAcc.toInt()} m), just waiting for proper GPS. The clock starts once I've got you."
+    !st.locked -> "Looking for you... the clock starts once I find the sky."
+    st.gpsAgeMs > 10_000 -> "Lost you for a sec... keep going, I'm looking!"
+    else -> null
+}
+
+// ------------------------------------------------------------------ history
+
+fun parseDuration(t: String): Int? {
+    val p = t.trim().split(":").map { it.trim().toIntOrNull() ?: return null }
+    return when (p.size) {
+        1 -> p[0] * 60
+        2 -> p[0] * 60 + p[1]
+        3 -> p[0] * 3600 + p[1] * 60 + p[2]
+        else -> null
+    }
+}
+
+fun kindLabel(k: String) = when (k) { "ruck" -> "Ruck"; "walk" -> "Walk"; else -> "Run" }
+
+@Composable
+fun HistoryScreen(prefs: Prefs, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var err by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var open by remember { mutableStateOf<JSONObject?>(null) }
+    var filter by remember { mutableStateOf("all") }
+    var reload by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(reload) {
+        loading = true
+        try {
+            val j = withContext(Dispatchers.IO) { Api.appHistory(prefs) }
+            val arr = j.optJSONArray("items") ?: JSONArray()
+            items = (0 until arr.length()).map { arr.getJSONObject(it) }
+            err = ""
+        } catch (e: Exception) { err = e.message ?: "Couldn't load the history" }
+        loading = false
+    }
+
+    val sel = open
+    if (sel != null) {
+        EditScreen(prefs, sel, close = { open = null }, changed = { open = null; reload++ })
+        return
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("History", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Pink, modifier = Modifier.weight(1f))
+            TextButton(onClick = close) { Text("Back", color = Muted) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((k, label) in listOf("all" to "All", "run" to "Runs", "ruck" to "Rucks", "walk" to "Walks")) {
+                val on = filter == k
+                Box(
+                    Modifier.weight(1f).height(42.dp)
+                        .background(if (on) Pink else CardBg, RoundedCornerShape(14.dp))
+                        .clickable { filter = k },
+                    contentAlignment = Alignment.Center
+                ) { Text(label, color = if (on) Black else Color.White, fontWeight = FontWeight.Bold) }
+            }
+        }
+        if (loading) Text("Loading...", color = Muted)
+        if (err.isNotEmpty()) Text(err, color = Pink)
+        val shown = items.filter { filter == "all" || it.optString("kind") == filter }
+        if (!loading && shown.isEmpty() && err.isEmpty()) Text("Nothing here yet.", color = Muted)
+        for (it in shown) {
+            val mi = it.optDouble("distance_mi", 0.0)
+            val sec = it.optInt("duration_s", 0)
+            val pace = if (mi > 0 && sec > 0) fmtSec((sec / mi).toInt()) + "/mi" else ""
+            val title = it.optString("name").ifBlank { kindLabel(it.optString("kind")) }
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(CardBg, RoundedCornerShape(18.dp))
+                    .border(1.dp, PinkSoft, RoundedCornerShape(18.dp))
+                    .clickable { open = it }
+                    .padding(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(kindLabel(it.optString("kind")).uppercase(), color = Pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    listOf(it.optString("day"), "%.2f mi".format(mi), if (sec > 0) fmtSec(sec) else "", pace).filter { s -> s.isNotEmpty() }.joinToString(" · "),
+                    color = Muted
+                )
+                if (it.optString("kind") == "run" && it.isNull("effort")) Text("Needs effort and pain from Yuzu", color = Pink, fontSize = 13.sp)
+            }
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+fun EditScreen(prefs: Prefs, item: JSONObject, close: () -> Unit, changed: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val kind = item.optString("kind")
+    var name by remember { mutableStateOf(item.optString("name")) }
+    var miles by remember { mutableStateOf(if (item.isNull("distance_mi")) "" else item.optDouble("distance_mi").toString()) }
+    var time by remember { mutableStateOf(if (item.optInt("duration_s") > 0) fmtSec(item.optInt("duration_s")) else "") }
+    var note by remember { mutableStateOf(item.optString("note")) }
+    var pack by remember { mutableStateOf(if (item.isNull("pack_lb")) "" else item.optDouble("pack_lb").let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }) }
+    var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    fun send(change: JSONObject) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { Api.appEdit(prefs, change.put("kind", kind).put("id", item.optInt("id"))) }
+                changed()
+            } catch (e: Exception) { msg = e.message ?: "That didn't work" }
+            busy = false
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(kindLabel(kind) + " · " + item.optString("day"), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Pink, modifier = Modifier.weight(1f))
+            TextButton(onClick = close) { Text("Back", color = Muted) }
+        }
+
+        Box2 {
+            Label("Details")
+            val lines = mutableListOf<String>()
+            if (item.optString("place").isNotBlank()) lines += "Place: " + item.optString("place")
+            if (!item.isNull("effort")) lines += "Effort: " + item.optInt("effort") + "/10"
+            if (item.optInt("pain") > 0) lines += "Pain: " + item.optInt("pain") + "/10" + item.optString("pain_where").let { if (it.isNotBlank()) " ($it)" else "" }
+            item.optJSONArray("reps")?.let { r -> if (r.length() > 0) lines += item.optString("rep_label").ifBlank { "Reps" } + ": " + (0 until r.length()).joinToString(", ") { fmtSec(r.optInt(it)) } }
+            item.optJSONArray("splits")?.let { r -> if (r.length() > 0) lines += "Mile splits: " + (0 until r.length()).joinToString(", ") { fmtSec(r.optInt(it)) } }
+            if (item.optString("check_text").isNotBlank()) lines += item.optString("check_text")
+            if (kind == "run" && item.isNull("effort")) lines += "Effort and pain come from Yuzu: tell her in chat."
+            Text(if (lines.isEmpty()) "Nothing else recorded." else lines.joinToString("\n"), color = Color.White)
+        }
+
+        OutlinedTextField(name, { name = it.take(80) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(time, { time = it }, label = { Text("Time (mm:ss or h:mm:ss)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (kind == "ruck") OutlinedTextField(pack, { pack = it }, label = { Text("Pack (lb)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp))
+        if (msg.isNotEmpty()) Text(msg, color = Pink)
+
+        BigButton(if (busy) "SAVING..." else "SAVE CHANGES", Modifier.fillMaxWidth()) {
+            val c = JSONObject().put("name", name)
+            val mi = miles.trim().toDoubleOrNull()
+            if (miles.isNotBlank() && mi == null) { msg = "Miles must be a number, like 3.1"; return@BigButton }
+            if (mi != null) c.put("distance_mi", mi)
+            if (time.isNotBlank()) {
+                val s = parseDuration(time) ?: run { msg = "Time must look like 25:30 or 1:02:10"; return@BigButton }
+                c.put("duration_s", s)
+            }
+            c.put("note", note)
+            if (kind == "ruck" && pack.isNotBlank()) {
+                val p = pack.trim().toDoubleOrNull() ?: run { msg = "Pack must be a number"; return@BigButton }
+                c.put("pack_lb", p)
+            }
+            send(c)
+        }
+        OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp)) {
+            Text("DELETE", color = Pink, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this ${kindLabel(kind).lowercase()}?") },
+            text = { Text("It disappears from the app, the dashboard and Yuzu.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; send(JSONObject().put("delete", true)) }) { Text("Delete", color = Pink) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep it") } },
+        )
     }
 }

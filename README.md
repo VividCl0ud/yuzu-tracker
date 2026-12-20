@@ -38,6 +38,7 @@ Walks never count toward running or rucking miles, shoe miles or celebrations, a
 - Rep times are shown live, with how far over the target each one was.
 
 ### Live screen
+- **The clock waits for GPS.** Time only starts once GPS has found you, so standing indoors never wrecks the pace. Until then Yuzu tells you what's going on (location off, looking for you, "are you indoors?", lost you for a sec).
 - **Big number: average pace.** For a planned session it's the main set only (warm-up and cool-down don't count). Otherwise it's the whole run, ruck or walk. It is never just the current mile.
 - Time, miles, mile splits, rep progress bar and GPS status (accuracy in metres, or "GPS lost").
 - **Manual pause only.** Nothing pauses by itself.
@@ -54,6 +55,11 @@ Yuzu celebrates out loud after saving, and the summary screen shows a ★ for ea
 - A **mile PR** (from mile splits or 1-mile reps)
 - A **new longest** run or ruck
 - **100 total miles**, runs and rucks combined (5, 30 and 50 were already passed when the app was made)
+
+### Names and history
+- Every run, ruck and walk gets a **name** on the save screen (it starts as something like "Sunday Evening Run").
+- **History** (top of the home screen) lists the last 120 days of runs, rucks and walks, including ones Yuzu logged. Filter by kind, tap one to see everything, **edit** its name, miles, time, pack weight or note, or **delete** it.
+- Edits go through the dashboard's own update path, so target checks and plan links stay correct.
 
 ### Shoes
 | Shoes | Used for | Starting miles (20 Dec 2026) |
@@ -136,6 +142,7 @@ Yuzu Tracker ──► yuzu-voice Worker ──► Fish Audio   (her voice)
 | 1.0.1 | 20 Dec 2026 | First build: Run and Ruck, plan stages, auto reps with rest countdown, Yuzu voice, shoes, celebrations, offline saving |
 | 1.0.2 | 20 Dec 2026 | Walk mode, voice model picker (Drama 3 / S3 Pro / S2.1 Pro), "whole run / main set" pace labels, screens no longer under the status bar (on the release named `latest`) |
 | 1.0.3 | 20 Dec 2026 | Same app as 1.0.2. This README, and every build now gets its own release that is never overwritten |
+| 1.0.4 | 20 Dec 2026 | Name each run, ruck or walk; History screen to review, edit (name, miles, time, pack, note) and delete; the clock waits for GPS so indoor waiting never counts; Yuzu's GPS messages (location off, looking for you, indoors, lost you); rough Wi-Fi location while GPS warms up |
 
 ## Ideas for later
 - Running Yuzu without the hidden workout (waiting until the app is settled)

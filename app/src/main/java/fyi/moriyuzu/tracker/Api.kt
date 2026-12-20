@@ -39,6 +39,12 @@ object Api {
     fun appLog(p: Prefs, session: JSONObject): JSONObject =
         post(p.dashboardUrl + "/run", p.dashboardKey, JSONObject(session.toString()).put("action", "app_log"), 30000)
 
+    fun appHistory(p: Prefs): JSONObject =
+        post(p.dashboardUrl + "/run", p.dashboardKey, JSONObject().put("action", "app_history"))
+
+    fun appEdit(p: Prefs, change: JSONObject): JSONObject =
+        post(p.dashboardUrl + "/run", p.dashboardKey, JSONObject(change.toString()).put("action", "app_edit"))
+
     /** Asks the yuzu-voice Worker for an MP3 of Yuzu saying [text]. Returns the file, or throws. */
     fun yuzuSpeech(p: Prefs, text: String, out: File): File {
         val c = URL(p.voiceUrl + "/v1/audio/speech").openConnection() as HttpURLConnection

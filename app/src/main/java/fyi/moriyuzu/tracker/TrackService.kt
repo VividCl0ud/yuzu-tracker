@@ -30,9 +30,11 @@ class TrackService : Service() {
     private var ticks = 0
 
     private val listener = LocationListener { loc: Location -> Tracker.onLocation(loc) }
+    private val rough = LocationListener { loc: Location -> Tracker.onRough(loc) }
 
     private val ticker = object : Runnable {
         override fun run() {
+            lm?.let { Tracker.setLocationOff(!it.isLocationEnabled) }
             Tracker.tick()
             val st = Tracker.state.value
             if (!st.active) { stopSelf(); return }
@@ -53,6 +55,10 @@ class TrackService : Service() {
             lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                 lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
+                try {
+                    if (lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true)
+                        lm?.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000L, 0f, rough, Looper.getMainLooper())
+                } catch (e: Exception) { }
             }
             handler.post(ticker)
         }
@@ -62,6 +68,7 @@ class TrackService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
         lm?.removeUpdates(listener)
+        lm?.removeUpdates(rough)
         lm = null
         wake?.let { if (it.isHeld) it.release() }
         super.onDestroy()

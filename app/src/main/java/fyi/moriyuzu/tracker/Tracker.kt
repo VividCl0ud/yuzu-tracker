@@ -43,10 +43,14 @@ data class Snap(
     val day: String = "",
     val sessionId: String = "",
     val pausedMs: Long = 0,
+    val locked: Boolean = false,
+    val waitMs: Long = 0,
+    val locationOff: Boolean = false,
+    val roughAcc: Float = -1f,
 ) {
     /** Seconds per mile over the main part only (whole session when there are no stages). */
     val avgPaceS: Int?
-        get() = if (mainDistM > 30) ((mainMs / 1000.0) / (mainDistM / METERS_PER_MILE)).roundToInt() else null
+        get() = if (mainDistM > 80) ((mainMs / 1000.0) / (mainDistM / METERS_PER_MILE)).roundToInt() else null
     val miles: Double get() = distM / METERS_PER_MILE
 }
 
@@ -94,7 +98,7 @@ object Tracker {
             repTargetM = if (stages) plan!!.repMeters else 0.0,
         )
         lastTick = SystemClock.elapsedRealtime()
-        last = null; lastFixAt = 0L; rejects = 0; lastSplitAtMs = 0L
+        last = null; lastFixAt = 0L; rejects = 0; lastSplitAtMs = 0L; offWarned = false
         publish()
         speak(
             if (stages) "Warm-up. ${plan!!.warmup.take(140)}"
@@ -112,6 +116,9 @@ object Tracker {
         lastTick = now
         if (s.paused) {
             s = s.copy(pausedMs = s.pausedMs + dt)
+        } else if (!s.locked) {
+            // the clock waits for GPS, so time spent indoors finding the sky never counts
+            s = s.copy(waitMs = s.waitMs + dt)
         } else {
             s = s.copy(movingMs = s.movingMs + dt)
             if (s.stage == Stage.MAIN || s.stage == Stage.FREE) s = s.copy(mainMs = s.mainMs + dt)
@@ -136,6 +143,10 @@ object Tracker {
         s = s.copy(gpsAcc = if (loc.hasAccuracy()) loc.accuracy else -1f)
         if (s.paused) { last = null; publish(); return }
         if (loc.hasAccuracy() && loc.accuracy > 30f) { publish(); return }
+        if (!s.locked) {
+            s = s.copy(locked = true)
+            speak("Got you! The clock's running now.")
+        }
         val prev = last
         if (prev == null) { last = loc; publish(); return }
         val d = prev.distanceTo(loc).toDouble()
@@ -203,6 +214,23 @@ object Tracker {
         }
     }
 
+    /** Wi-Fi / cell location: only tells the screen roughly where he is while GPS warms up. Never counts distance. */
+    @Synchronized
+    fun onRough(loc: Location) {
+        if (!s.active || s.locked) return
+        s = s.copy(roughAcc = if (loc.hasAccuracy()) loc.accuracy else -1f)
+        publish()
+    }
+
+    private var offWarned = false
+    @Synchronized
+    fun setLocationOff(off: Boolean) {
+        if (!s.active || s.locationOff == off) return
+        s = s.copy(locationOff = off)
+        if (off && !offWarned) { offWarned = true; speak("Your phone's location is off, silly. Switch it on so I can find you!") }
+        publish()
+    }
+
     @Synchronized
     fun go() {
         if (s.repPhase == RepPhase.READY || s.repPhase == RepPhase.REST) { startRep(); publish() }
@@ -242,9 +270,19 @@ object Tracker {
     }
 
     @Synchronized
-    fun reset() { s = Snap(); publish() }
+    fun reset() { s = Snap(); name = ""; publish() }
+
+    /** "Sunday Evening Run": the name the summary screen starts with. */
+    fun defaultName(): String {
+        val now = java.time.LocalDateTime.now()
+        val day = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK)
+        val part = when (now.hour) { in 4..11 -> "Morning"; in 12..16 -> "Afternoon"; in 17..20 -> "Evening"; else -> "Night" }
+        return "$day $part " + s.kind.replaceFirstChar { it.uppercase() }
+    }
 
     /** The finished session, as sent to the dashboard (app_log). */
+    var name: String = ""
+
     fun toJson(): JSONObject {
         val x = s
         val noteParts = mutableListOf("Recorded with Yuzu Tracker.")
@@ -254,6 +292,7 @@ object Tracker {
         if (x.shoe.isNotEmpty()) noteParts += "Shoes: ${x.shoe}."
         return JSONObject()
             .put("session_id", x.sessionId)
+            .put("name", name.trim())
             .put("kind", x.kind)
             .put("day", x.day)
             .put("distance_mi", (x.miles * 100).roundToInt() / 100.0)
