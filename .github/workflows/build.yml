@@ -29,16 +29,20 @@ jobs:
           set -o pipefail
           gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Publish APK to the "latest" release
+      - name: Publish a new release (old ones are never touched)
         if: steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
+          TAG="v1.0.${{ github.run_number }}"
           cp app/build/outputs/apk/release/app-release.apk YuzuTracker.apk
-          gh release delete latest -y --cleanup-tag || true
-          gh release create latest YuzuTracker.apk \
-            --title "Yuzu Tracker build ${{ github.run_number }}" \
-            --notes "Built from ${{ github.sha }}. On the phone: download YuzuTracker.apk and open it to install or update."
+          printf '%s\n\nBuilt from %s.\n\nOn the phone: download YuzuTracker.apk and open it to install or update.\n' "${COMMIT_MSG:-Manual build}" "${{ github.sha }}" > notes.md
+          gh release create "$TAG" YuzuTracker.apk \
+            --target "${{ github.sha }}" \
+            --title "Yuzu Tracker 1.0.${{ github.run_number }}" \
+            --notes-file notes.md \
+            --latest
 
       - name: Save the build log to the build-logs branch
         if: always()
