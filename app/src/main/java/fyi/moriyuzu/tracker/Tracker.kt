@@ -99,6 +99,7 @@ object Tracker {
         speak(
             if (stages) "Warm-up. ${plan!!.warmup.take(140)}"
             else if (kind == "ruck") "Ruck started. ${packLb} pounds. Let's go."
+            else if (kind == "walk") "Walk started. Nice and easy."
             else "Run started. Have fun."
         )
     }
@@ -141,7 +142,7 @@ object Tracker {
         val secs = (loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9
         if (secs <= 0) return
         val speed = d / secs
-        val maxSpeed = if (s.kind == "ruck") 5.0 else 9.0
+        val maxSpeed = when (s.kind) { "ruck" -> 5.0; "walk" -> 3.5; else -> 9.0 }
         if (speed > maxSpeed) {
             rejects++
             if (rejects >= 5) { last = loc; rejects = 0 }

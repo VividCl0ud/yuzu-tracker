@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                     onSurface = Color.White, onBackground = Color.White, secondary = Pink,
                 )
             ) {
-                Surface(Modifier.fillMaxSize(), color = Black) { App() }
+                Surface(Modifier.fillMaxSize(), color = Black) { Box(Modifier.fillMaxSize().safeDrawingPadding()) { App() } }
             }
         }
     }
@@ -144,7 +144,7 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
             val plan = Plan.from(state?.optJSONObject("plan"))
-            val shoe = shoeFor(state, kind)
+            val shoe = if (kind == "walk") "" else shoeFor(state, kind)
             prefs.lastKind = kind; prefs.packLb = pack
             Tracker.start(kind, plan, startWithPlan, shoe, pack)
             TrackService.start(ctx)
@@ -170,7 +170,7 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
         if (pending > 0) Text("$pending session(s) saved on the phone, waiting to send.", color = Muted)
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (k in listOf("run", "ruck")) {
+            for (k in listOf("run", "ruck", "walk")) {
                 val on = kind == k
                 Box(
                     Modifier.weight(1f).height(56.dp)
@@ -194,7 +194,7 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
                     if (plan.cooldown.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Label("Cool-down"); Text(plan.cooldown, color = Color.White) }
                 }
             }
-        } else {
+        } else if (kind == "ruck") {
             Box2 {
                 Label("Pack weight")
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,9 +205,16 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
             }
         }
 
+        if (kind == "walk") {
+            Box2 {
+                Label("Walk")
+                Text("Walks stay on their own Walking tab. They don't count toward running or rucking miles, shoes or celebrations, and Yuzu doesn't see them. Good for testing.", color = Color.White)
+            }
+        }
+
         Box2 {
             Label("Shoes")
-            Text(shoeLine(state, kind), color = Color.White, fontWeight = FontWeight.Bold)
+            Text(if (kind == "walk") "Walks don't add shoe miles" else shoeLine(state, kind), color = Color.White, fontWeight = FontWeight.Bold)
             if (rec != null) {
                 Spacer(Modifier.height(8.dp)); Label("Records")
                 val best = rec.optInt("best_mile_s")
@@ -229,7 +236,7 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
                 Text("Free run instead", color = Pink, fontWeight = FontWeight.Bold)
             }
         } else {
-            BigButton(if (kind == "ruck") "START RUCK" else "START RUN", Modifier.fillMaxWidth()) { begin(false) }
+            BigButton("START " + kind.uppercase(), Modifier.fillMaxWidth()) { begin(false) }
         }
         BatteryHint()
         Spacer(Modifier.height(30.dp))
@@ -273,6 +280,7 @@ fun LiveScreen(st: Snap) {
     val title = when {
         st.stage != Stage.FREE -> st.stage.label
         st.kind == "ruck" -> "RUCK · ${st.packLb} LB"
+        st.kind == "walk" -> "WALK"
         else -> "RUN"
     }
     Column(
@@ -291,7 +299,7 @@ fun LiveScreen(st: Snap) {
         }
         if (st.paused) Text("PAUSED", color = Pink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
 
-        Stat(st.avgPaceS?.let { fmtSec(it) } ?: "--:--", if (st.hasStages) "avg pace /mi · main part" else "avg pace /mi", big = true)
+        Stat(st.avgPaceS?.let { fmtSec(it) } ?: "--:--", if (st.hasStages) "avg pace /mi · main set" else "avg pace /mi · whole " + st.kind, big = true)
         Row(Modifier.fillMaxWidth()) {
             Stat(fmtTime(st.movingMs), "time", Modifier.weight(1f))
             Stat("%.2f".format(st.miles), "miles", Modifier.weight(1f))
@@ -383,7 +391,7 @@ fun SummaryScreen(st: Snap, prefs: Prefs) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(if (st.kind == "ruck") "Ruck done!" else "Run done!", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Pink)
+        Text(st.kind.replaceFirstChar { it.uppercase() } + " done!", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Pink)
         Row(Modifier.fillMaxWidth()) {
             Stat("%.2f".format(st.miles), "miles", Modifier.weight(1f))
             Stat(fmtTime(st.movingMs), "time", Modifier.weight(1f))
@@ -430,7 +438,8 @@ fun SummaryScreen(st: Snap, prefs: Prefs) {
                     Label("Yuzu is celebrating")
                     for (i in 0 until cel.length()) Text("★ " + cel.getJSONObject(i).optString("text"), color = Pink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
-                Text("Now tell Yuzu how hard it felt and about any pain. She'll add it.", color = Muted)
+                if (st.kind != "walk") Text("Now tell Yuzu how hard it felt and about any pain. She'll add it.", color = Muted)
+                else Text("It's on the Walking tab. Delete it there if it was just a test.", color = Muted)
             }
             BigButton("DONE", Modifier.fillMaxWidth()) { Tracker.reset() }
         }
@@ -480,7 +489,20 @@ fun SettingsScreen(prefs: Prefs, close: () -> Unit) {
             OutlinedTextField(vKey, { vKey = it }, label = { Text("Voice key (VOICE_KEY)") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(vId, { vId = it }, label = { Text("Voice ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(vModel, { vModel = it }, label = { Text("Voice model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Label("Voice model")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, name) in listOf("drama-3" to "Drama 3", "s3-pro" to "S3 Pro", "s2.1-pro" to "S2.1 Pro")) {
+                    val on = vModel == id
+                    Box(
+                        Modifier.weight(1f).height(46.dp)
+                            .background(if (on) Pink else Black, RoundedCornerShape(14.dp))
+                            .border(1.dp, PinkSoft, RoundedCornerShape(14.dp))
+                            .clickable { vModel = id },
+                        contentAlignment = Alignment.Center
+                    ) { Text(name, color = if (on) Black else Color.White, fontWeight = FontWeight.Bold) }
+                }
+            }
+            Text("Drama 3 is the most expressive and costs about 3× more per line. S3 Pro is cheaper.", color = Muted, fontSize = 13.sp)
             TextButton(onClick = {
                 prefs.voiceOn = true; prefs.yuzuVoice = yuzu; prefs.voiceUrl = vUrl; prefs.voiceKey = vKey; prefs.voiceId = vId; prefs.voiceModel = vModel
                 Hub.voice(ctx).say("Hi! It's Yuzu. I'll read your splits.")

@@ -80,7 +80,7 @@ class TrackService : Service() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val what = if (st.kind == "ruck") "Ruck" else "Run"
+        val what = when (st.kind) { "ruck" -> "Ruck"; "walk" -> "Walk"; else -> "Run" }
         val text = "%.2f mi · %s".format(st.miles, fmtTime(st.movingMs)) + (if (st.paused) " · paused" else "")
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
