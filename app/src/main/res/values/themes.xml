@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Yuzu" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/yuzu_black</item>
+        <item name="android:statusBarColor">@color/yuzu_black</item>
+        <item name="android:navigationBarColor">@color/yuzu_black</item>
+    </style>
+</resources>

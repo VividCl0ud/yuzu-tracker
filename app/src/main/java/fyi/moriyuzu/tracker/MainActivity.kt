@@ -1,0 +1,497 @@
+package fyi.moriyuzu.tracker
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+val Pink = Color(0xFFFF5FA8)
+val PinkSoft = Color(0xFF3A1A2C)
+val Black = Color(0xFF0B0A0D)
+val CardBg = Color(0xFF17141A)
+val Muted = Color(0xFFB9A8B3)
+val Good = Color(0xFF7CE0A0)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val voice = Hub.voice(this)
+        Tracker.speak = { voice.say(it) }
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Pink, onPrimary = Black, background = Black, surface = CardBg,
+                    onSurface = Color.White, onBackground = Color.White, secondary = Pink,
+                )
+            ) {
+                Surface(Modifier.fillMaxSize(), color = Black) { App() }
+            }
+        }
+    }
+}
+
+@Composable
+fun App() {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    val st by Tracker.state.collectAsState()
+    var showSettings by remember { mutableStateOf(!prefs.ready) }
+    when {
+        showSettings -> SettingsScreen(prefs) { showSettings = false }
+        st.active -> LiveScreen(st)
+        st.finished -> SummaryScreen(st, prefs)
+        else -> HomeScreen(prefs) { showSettings = true }
+    }
+}
+
+// ------------------------------------------------------------------ small pieces
+
+@Composable
+fun Box2(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(CardBg, RoundedCornerShape(22.dp))
+            .border(1.dp, PinkSoft, RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        content = content
+    )
+}
+
+@Composable
+fun Label(t: String) = Text(t.uppercase(), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+
+@Composable
+fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Pink, textColor: Color = Black, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(64.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = textColor)
+    ) { Text(text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold) }
+}
+
+@Composable
+fun Stat(value: String, label: String, modifier: Modifier = Modifier, big: Boolean = false) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontSize = if (big) 64.sp else 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        Label(label)
+    }
+}
+
+fun nextMilestone(total: Double, list: JSONArray?): Int? {
+    if (list == null) return null
+    for (i in 0 until list.length()) if (list.optInt(i) > total) return list.optInt(i)
+    return null
+}
+
+// ------------------------------------------------------------------ home
+
+@Composable
+fun HomeScreen(prefs: Prefs, openSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<JSONObject?>(null) }
+    var err by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(prefs.lastKind) }
+    var pack by remember { mutableIntStateOf(prefs.packLb) }
+    var pending by remember { mutableIntStateOf(Store.pending(ctx).size) }
+    var startWithPlan by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        // send anything saved offline first, then load today
+        withContext(Dispatchers.IO) {
+            for (j in Store.pending(ctx)) {
+                try { Api.appLog(prefs, j); Store.remove(ctx, j.getString("session_id")) } catch (e: Exception) { }
+            }
+        }
+        pending = Store.pending(ctx).size
+        try {
+            state = withContext(Dispatchers.IO) { Api.appState(prefs) }
+            err = ""
+        } catch (e: Exception) { err = e.message ?: "Couldn't reach the dashboard" }
+    }
+
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            val plan = Plan.from(state?.optJSONObject("plan"))
+            val shoe = shoeFor(state, kind)
+            prefs.lastKind = kind; prefs.packLb = pack
+            Tracker.start(kind, plan, startWithPlan, shoe, pack)
+            TrackService.start(ctx)
+        } else err = "Location permission is needed to record."
+    }
+    fun begin(withPlan: Boolean) {
+        startWithPlan = withPlan
+        perms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
+    }
+
+    val plan = Plan.from(state?.optJSONObject("plan"))
+    val rec = state?.optJSONObject("records")
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Yuzu Tracker", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Pink, modifier = Modifier.weight(1f))
+            TextButton(onClick = openSettings) { Text("Settings", color = Muted) }
+        }
+        if (err.isNotEmpty()) Text(err, color = Pink)
+        if (pending > 0) Text("$pending session(s) saved on the phone, waiting to send.", color = Muted)
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (k in listOf("run", "ruck")) {
+                val on = kind == k
+                Box(
+                    Modifier.weight(1f).height(56.dp)
+                        .background(if (on) Pink else CardBg, RoundedCornerShape(18.dp))
+                        .clickable { kind = k },
+                    contentAlignment = Alignment.Center
+                ) { Text(k.uppercase(), color = if (on) Black else Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
+            }
+        }
+
+        if (kind == "run") {
+            Box2 {
+                Label("Today")
+                if (plan == null) Text("Nothing planned today. A free run still counts.", color = Color.White)
+                else {
+                    Text(plan.title + (if (plan.done) "  ✓" else ""), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    val meta = listOf(plan.startTime, plan.place).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotEmpty()) Text(meta, color = Muted)
+                    if (plan.warmup.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Label("Warm-up"); Text(plan.warmup, color = Color.White) }
+                    if (plan.main.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Label("Main set"); Text(plan.main, color = Color.White) }
+                    if (plan.cooldown.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Label("Cool-down"); Text(plan.cooldown, color = Color.White) }
+                }
+            }
+        } else {
+            Box2 {
+                Label("Pack weight")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { if (pack > 0) pack -= 5 }) { Text("–5", fontSize = 22.sp, color = Pink) }
+                    Text("$pack lb", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                    TextButton(onClick = { pack += 5 }) { Text("+5", fontSize = 22.sp, color = Pink) }
+                }
+            }
+        }
+
+        Box2 {
+            Label("Shoes")
+            Text(shoeLine(state, kind), color = Color.White, fontWeight = FontWeight.Bold)
+            if (rec != null) {
+                Spacer(Modifier.height(8.dp)); Label("Records")
+                val best = rec.optInt("best_mile_s")
+                Text(
+                    "Total %.1f mi (runs %.1f, rucks %.1f)".format(rec.optDouble("total_mi"), rec.optDouble("run_mi"), rec.optDouble("ruck_mi")) +
+                        (if (best > 0) "\nBest mile ${fmtSec(best)}" else "") +
+                        "\nLongest run %.2f mi · longest ruck %.2f mi".format(rec.optDouble("longest_run_mi"), rec.optDouble("longest_ruck_mi")),
+                    color = Color.White
+                )
+                nextMilestone(rec.optDouble("total_mi"), state?.optJSONArray("milestones"))?.let {
+                    Text("Next celebration: $it total miles (%.1f to go)".format(it - rec.optDouble("total_mi")), color = Pink)
+                }
+            }
+        }
+
+        if (kind == "run" && plan != null && !plan.done) {
+            BigButton("START TODAY'S SESSION", Modifier.fillMaxWidth()) { begin(true) }
+            OutlinedButton(onClick = { begin(false) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp)) {
+                Text("Free run instead", color = Pink, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            BigButton(if (kind == "ruck") "START RUCK" else "START RUN", Modifier.fillMaxWidth()) { begin(false) }
+        }
+        BatteryHint()
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+fun shoeFor(state: JSONObject?, kind: String): String {
+    val arr = state?.optJSONArray("shoes") ?: return if (kind == "ruck") "Rucking Boots" else "Quick Angels"
+    for (i in 0 until arr.length()) {
+        val s = arr.getJSONObject(i)
+        if (s.optString("kind") == kind) return s.optString("name")
+    }
+    return ""
+}
+
+fun shoeLine(state: JSONObject?, kind: String): String {
+    val arr = state?.optJSONArray("shoes") ?: return shoeFor(null, kind)
+    for (i in 0 until arr.length()) {
+        val s = arr.getJSONObject(i)
+        if (s.optString("kind") == kind) return s.optString("name") + " · " + s.optDouble("miles") + " mi"
+    }
+    return "No shoes set"
+}
+
+@Composable
+fun BatteryHint() {
+    val ctx = LocalContext.current
+    val pm = ctx.getSystemService(PowerManager::class.java)
+    if (!pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
+        TextButton(onClick = {
+            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+        }) { Text("Tap once: let the app run with the screen off (battery: unrestricted)", color = Muted, textAlign = TextAlign.Center) }
+    }
+}
+
+// ------------------------------------------------------------------ live
+
+@Composable
+fun LiveScreen(st: Snap) {
+    var confirmFinish by remember { mutableStateOf(false) }
+    val title = when {
+        st.stage != Stage.FREE -> st.stage.label
+        st.kind == "ruck" -> "RUCK · ${st.packLb} LB"
+        else -> "RUN"
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Pink, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            val gps = when {
+                st.gpsAgeMs < 0 -> "Waiting for GPS"
+                st.gpsAgeMs > 10_000 -> "GPS lost"
+                else -> "GPS ±${st.gpsAcc.toInt()} m"
+            }
+            Text(gps, color = if (st.gpsAgeMs in 0..10_000) Good else Muted, fontSize = 13.sp)
+        }
+        if (st.paused) Text("PAUSED", color = Pink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+
+        Stat(st.avgPaceS?.let { fmtSec(it) } ?: "--:--", if (st.hasStages) "avg pace /mi · main part" else "avg pace /mi", big = true)
+        Row(Modifier.fillMaxWidth()) {
+            Stat(fmtTime(st.movingMs), "time", Modifier.weight(1f))
+            Stat("%.2f".format(st.miles), "miles", Modifier.weight(1f))
+        }
+
+        if (st.stage == Stage.MAIN && st.repPhase != RepPhase.NONE) RepBox(st)
+
+        if (st.splits.isNotEmpty()) {
+            Box2 {
+                Label("Mile splits")
+                Text(st.splits.mapIndexed { i, s -> "${i + 1}: ${fmtSec(s)}" }.joinToString("   "), color = Color.White)
+            }
+        }
+        st.plan?.let { p ->
+            val text = when (st.stage) { Stage.WARMUP -> p.warmup; Stage.MAIN -> p.main; Stage.COOLDOWN -> p.cooldown; else -> "" }
+            if (text.isNotEmpty()) Box2 { Label(st.stage.label); Text(text, color = Color.White) }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (st.paused) BigButton("RESUME", Modifier.weight(1f)) { Tracker.resume() }
+            else BigButton("PAUSE", Modifier.weight(1f), color = CardBg, textColor = Color.White) { Tracker.pause() }
+            if (st.hasStages && st.stage != Stage.COOLDOWN) BigButton("NEXT", Modifier.weight(1f)) { Tracker.next() }
+        }
+        OutlinedButton(onClick = { confirmFinish = true }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp)) {
+            Text("FINISH", color = Pink, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+    if (confirmFinish) {
+        AlertDialog(
+            onDismissRequest = { confirmFinish = false },
+            title = { Text("Finish?") },
+            text = { Text("%.2f mi in %s".format(st.miles, fmtTime(st.movingMs))) },
+            confirmButton = { TextButton(onClick = { confirmFinish = false; Tracker.finish() }) { Text("Finish", color = Pink) } },
+            dismissButton = { TextButton(onClick = { confirmFinish = false }) { Text("Keep going") } },
+        )
+    }
+}
+
+@Composable
+fun RepBox(st: Snap) {
+    Box2 {
+        when (st.repPhase) {
+            RepPhase.READY -> {
+                Text("${st.repCount} × ${st.repLabel}" + (st.plan?.targetS?.takeIf { it > 0 }?.let { " at ${fmtSec(it)}" } ?: ""), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                BigButton("GO · REP 1", Modifier.fillMaxWidth()) { Tracker.go() }
+            }
+            RepPhase.REP -> {
+                Label("Rep ${st.repIdx} of ${st.repCount}")
+                Text(fmtTime(st.repMs), fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, color = Pink)
+                LinearProgressIndicator(
+                    progress = { (st.repDistM / st.repTargetM).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(10.dp), color = Pink, trackColor = PinkSoft,
+                )
+                Text("%.0f of %.0f m".format(st.repDistM, st.repTargetM), color = Muted)
+            }
+            RepPhase.REST -> {
+                Label("Rest · rep ${st.repIdx + 1} of ${st.repCount} next")
+                Text(fmtTime(st.restLeftMs + 999), fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                TextButton(onClick = { Tracker.go() }) { Text("Go now", color = Pink) }
+            }
+            RepPhase.DONE -> Text("Main set done! Tap NEXT for the cool-down.", color = Good, fontWeight = FontWeight.Bold)
+            else -> {}
+        }
+        if (st.reps.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            val target = st.plan?.targetS ?: 0
+            Text(
+                st.reps.mapIndexed { i, r -> "${i + 1}: ${fmtSec(r)}" + (if (target > 0 && r > target) " +" + (r - target) else "") }.joinToString("   "),
+                color = Color.White
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ summary
+
+@Composable
+fun SummaryScreen(st: Snap, prefs: Prefs) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(if (st.kind == "ruck") "Ruck done!" else "Run done!", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Pink)
+        Row(Modifier.fillMaxWidth()) {
+            Stat("%.2f".format(st.miles), "miles", Modifier.weight(1f))
+            Stat(fmtTime(st.movingMs), "time", Modifier.weight(1f))
+            Stat(st.avgPaceS?.let { fmtSec(it) } ?: "--", "avg /mi", Modifier.weight(1f))
+        }
+        if (st.splits.isNotEmpty()) Box2 { Label("Mile splits"); Text(st.splits.mapIndexed { i, s -> "${i + 1}: ${fmtSec(s)}" }.joinToString("   "), color = Color.White) }
+        if (st.reps.isNotEmpty()) Box2 { Label("Reps · ${st.repLabel}"); Text(st.reps.mapIndexed { i, s -> "${i + 1}: ${fmtSec(s)}" }.joinToString("   "), color = Color.White) }
+
+        val r = result
+        if (r == null) {
+            if (status.isNotEmpty()) Text(status, color = Muted)
+            BigButton(if (busy) "SAVING…" else "SAVE", Modifier.fillMaxWidth()) {
+                if (busy) return@BigButton
+                busy = true
+                val j = Tracker.toJson()
+                Store.save(ctx, j)
+                scope.launch {
+                    try {
+                        val res = withContext(Dispatchers.IO) { Api.appLog(prefs, j) }
+                        Store.remove(ctx, j.getString("session_id"))
+                        result = res
+                        val cel = res.optJSONArray("celebrations")
+                        if (cel != null) for (i in 0 until cel.length()) {
+                            Hub.voice(ctx).say("Yay! " + cel.getJSONObject(i).optString("text"))
+                        }
+                    } catch (e: Exception) {
+                        status = "Saved on the phone. It sends by itself next time the app opens with signal. (${e.message})"
+                        result = JSONObject().put("offline", true)
+                    }
+                    busy = false
+                }
+            }
+            TextButton(onClick = { confirmDiscard = true }) { Text("Discard", color = Muted) }
+        } else {
+            if (r.optBoolean("offline")) Text(status, color = Muted)
+            else {
+                Text("Saved to the dashboard ✓", color = Good, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                r.optJSONObject("check")?.let { c ->
+                    val t = c.optString("text")
+                    if (t.isNotEmpty()) Box2 { Label("Target check"); Text(t, color = Color.White) }
+                }
+                val cel = r.optJSONArray("celebrations")
+                if (cel != null && cel.length() > 0) Box2 {
+                    Label("Yuzu is celebrating")
+                    for (i in 0 until cel.length()) Text("★ " + cel.getJSONObject(i).optString("text"), color = Pink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
+                Text("Now tell Yuzu how hard it felt and about any pain. She'll add it.", color = Muted)
+            }
+            BigButton("DONE", Modifier.fillMaxWidth()) { Tracker.reset() }
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Throw this one away?") },
+            text = { Text("It won't be saved anywhere.") },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; Tracker.reset() }) { Text("Discard", color = Pink) } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep it") } },
+        )
+    }
+}
+
+// ------------------------------------------------------------------ settings
+
+@Composable
+fun SettingsScreen(prefs: Prefs, close: () -> Unit) {
+    var dUrl by remember { mutableStateOf(prefs.dashboardUrl) }
+    var dKey by remember { mutableStateOf(prefs.dashboardKey) }
+    var voiceOn by remember { mutableStateOf(prefs.voiceOn) }
+    var yuzu by remember { mutableStateOf(prefs.yuzuVoice) }
+    var vUrl by remember { mutableStateOf(prefs.voiceUrl) }
+    var vKey by remember { mutableStateOf(prefs.voiceKey) }
+    var vId by remember { mutableStateOf(prefs.voiceId) }
+    var vModel by remember { mutableStateOf(prefs.voiceModel) }
+    val ctx = LocalContext.current
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Settings", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Pink)
+        Box2 {
+            Label("Dashboard")
+            OutlinedTextField(dUrl, { dUrl = it }, label = { Text("Dashboard address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(dKey, { dKey = it }, label = { Text("Dashboard key (same as Yuzu's tools)") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        }
+        Box2 {
+            Label("Voice")
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Voice updates", color = Color.White, modifier = Modifier.weight(1f)); Switch(voiceOn, { voiceOn = it }) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Yuzu's voice (phone voice if off or no signal)", color = Color.White, modifier = Modifier.weight(1f)); Switch(yuzu, { yuzu = it }) }
+            OutlinedTextField(vUrl, { vUrl = it }, label = { Text("Voice relay address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(vKey, { vKey = it }, label = { Text("Voice key (VOICE_KEY)") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(vId, { vId = it }, label = { Text("Voice ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(vModel, { vModel = it }, label = { Text("Voice model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            TextButton(onClick = {
+                prefs.voiceOn = true; prefs.yuzuVoice = yuzu; prefs.voiceUrl = vUrl; prefs.voiceKey = vKey; prefs.voiceId = vId; prefs.voiceModel = vModel
+                Hub.voice(ctx).say("Hi! It's Yuzu. I'll read your splits.")
+            }) { Text("Test voice", color = Pink) }
+        }
+        BigButton("SAVE", Modifier.fillMaxWidth()) {
+            prefs.dashboardUrl = dUrl; prefs.dashboardKey = dKey; prefs.voiceOn = voiceOn; prefs.yuzuVoice = yuzu
+            prefs.voiceUrl = vUrl; prefs.voiceKey = vKey; prefs.voiceId = vId; prefs.voiceModel = vModel
+            close()
+        }
+        if (!prefs.ready) Text("The dashboard key is the DASHBOARD_KEY from the Running Coach tool's settings in Open WebUI.", color = Muted)
+        Spacer(Modifier.height(30.dp))
+    }
+}
