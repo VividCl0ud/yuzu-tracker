@@ -3,6 +3,11 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # docs and workflow-only changes don't make a new app version
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+      - 'scripts/**'
   workflow_dispatch: {}
 
 permissions:
@@ -33,11 +38,10 @@ jobs:
         if: steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
           cp app/build/outputs/apk/release/app-release.apk YuzuTracker.apk
-          printf '%s\n\nBuilt from %s.\n\nOn the phone: download YuzuTracker.apk and open it to install or update.\n' "${COMMIT_MSG:-Manual build}" "${{ github.sha }}" > notes.md
+          ./scripts/notes.sh "1.0.${{ github.run_number }}" > notes.md
           gh release create "$TAG" YuzuTracker.apk \
             --target "${{ github.sha }}" \
             --title "Yuzu Tracker 1.0.${{ github.run_number }}" \

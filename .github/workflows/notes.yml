@@ -1,0 +1,32 @@
+name: Sync release notes
+
+# Whenever CHANGELOG.md changes, every release's notes are rewritten from it,
+# so fixing or adding a changelog entry shows up on GitHub without a new build.
+on:
+  push:
+    branches: [main]
+    paths: ['CHANGELOG.md', 'scripts/notes.sh']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rewrite release notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in $(gh release list --limit 200 --json tagName -q '.[].tagName'); do
+            case "$tag" in
+              latest) v="1.0.2" ;;          # the one build published before releases were versioned
+              v*) v="${tag#v}" ;;
+              *) continue ;;
+            esac
+            ./scripts/notes.sh "$v" > notes.md
+            gh release edit "$tag" --notes-file notes.md
+            echo "updated $tag ($v)"
+          done

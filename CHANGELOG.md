@@ -1,0 +1,67 @@
+# Changelog
+
+Every version of Yuzu Tracker and what changed in it. Each release on GitHub shows its own section from this file.
+
+## 1.0.4 (20 Dec 2026)
+
+### New
+- **Name every activity.** The save screen has a Name box that starts as something like "Sunday Evening Walk". Change it to anything.
+- **History screen** (top of the home screen, next to Settings): the last 120 days of runs, rucks and walks, including runs Yuzu logged in chat.
+  - Filter: All, Runs, Rucks, Walks.
+  - Tap one to see everything: place, effort, pain, rep times, mile splits, target check.
+  - **Edit** its name, miles, time, pack weight (rucks) or note.
+  - **Delete** it (asks first). It disappears from the app, the dashboard and Yuzu.
+  - Runs still waiting for effort and pain are marked "Needs effort and pain from Yuzu".
+- **Yuzu's GPS messages** on the live screen:
+  - Location off: "Your phone's location is off, silly. Switch it on so I can find you!" (also said out loud once)
+  - Waiting: "Looking for you... the clock starts once I find the sky."
+  - Rough Wi-Fi position while GPS warms up: "I can roughly see you (about 40 m), just waiting for proper GPS."
+  - After a minute with no GPS: "Still can't find the sky. Are you indoors? Pop outside for me!"
+  - GPS dropped: "Lost you for a sec... keep going, I'm looking!"
+  - Out loud when GPS locks: "Got you! The clock's running now."
+- The app also listens to the phone's Wi-Fi location while GPS warms up. It only feeds the messages above and never counts toward distance.
+
+### Fixed
+- **The clock now waits for GPS.** Before, time spent indoors waiting for GPS counted as moving time, so a short test walk showed an average pace of 5:18:20 per mile. Now time only starts once GPS has found you.
+- Average pace now waits for 80 m of distance before showing (was 30 m), so the first few seconds don't show silly numbers.
+
+### Changed
+- "GPS ±x m" in the top corner only shows once GPS is locked and fresh; everything else is in Yuzu's message box.
+
+## 1.0.3 (20 Dec 2026)
+
+### New
+- README on GitHub: what the app is, why it was made, every feature, setup, how it connects to the dashboard and Yuzu.
+
+### Changed
+- Every build now gets its **own release** (v1.0.3, v1.0.4, ...). Old releases are never overwritten or deleted.
+- The app itself is the same as 1.0.2.
+
+## 1.0.2 (20 Dec 2026)
+
+### New
+- **Walk mode**, next to Run and Ruck. Walks go to a new Walking tab on the dashboard (with a Delete button), and never count toward running or rucking miles, shoe miles or celebrations. Yuzu doesn't see them, so they're safe for testing.
+- **Voice model picker** in Settings: Drama 3, S3 Pro or S2.1 Pro.
+
+### Changed
+- Pace label says what it covers: "AVG PACE /MI · WHOLE RUN" (or ruck, or walk), and "· MAIN SET" on a planned session.
+
+### Fixed
+- Titles like "Settings" and "RUN" no longer sit under the phone's clock and status bar.
+
+## 1.0.1 (20 Dec 2026)
+
+First build.
+
+### New
+- Run and Ruck modes (ruck pack weight, 40 lb to start, ±5 lb buttons).
+- Today's planned session on the start screen; Next walks warm-up → main set → cool-down.
+- Interval reps end by GPS distance; the rest counts down and the next rep starts by itself.
+- Big average pace (main set only on planned sessions), time, miles, mile splits, rep progress.
+- Yuzu's voice reads mile splits and rep times (phone voice as backup).
+- Saves straight to the dashboard; waits on the phone with no signal.
+- Shoes: Quick Angels (84 mi) and Rucking Boots (55 mi).
+- Celebrations: mile PR, longest run or ruck, 100 total miles.
+
+### Removed
+- This build's download was replaced by 1.0.2 before releases were kept, so it can't be downloaded any more.

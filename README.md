@@ -117,7 +117,8 @@ Yuzu Tracker ──► yuzu-voice Worker ──► Fish Audio   (her voice)
 ## Building
 
 - Kotlin + Jetpack Compose, `minSdk 29`, `targetSdk 35`, package `fyi.moriyuzu.tracker`.
-- **Every push to `main`** builds a signed APK on GitHub Actions and publishes a **new release `v1.0.<build number>`**. Releases are never overwritten or deleted, so every version stays downloadable.
+- **Every push to `main` that changes the app** builds a signed APK on GitHub Actions and publishes a **new release `v1.0.<build number>`**. Releases are never overwritten or deleted, so every version stays downloadable.
+- **Release notes come from `CHANGELOG.md`** (New / Fixed / Changed / Removed for each version). Add the next version's section before pushing app changes. Editing the changelog alone rewrites every release's notes and doesn't make a new build.
 - The build log and status are pushed to the `build-logs` branch (`status.txt`, `errors.txt`, `build.log`).
 - Signing key: `app/yuzu.keystore` (in this private repo on purpose, so updates always install over the previous version).
 
@@ -137,12 +138,7 @@ Yuzu Tracker ──► yuzu-voice Worker ──► Fish Audio   (her voice)
 
 ## Version history
 
-| Version | Date | What changed |
-|---|---|---|
-| 1.0.1 | 20 Dec 2026 | First build: Run and Ruck, plan stages, auto reps with rest countdown, Yuzu voice, shoes, celebrations, offline saving |
-| 1.0.2 | 20 Dec 2026 | Walk mode, voice model picker (Drama 3 / S3 Pro / S2.1 Pro), "whole run / main set" pace labels, screens no longer under the status bar (on the release named `latest`) |
-| 1.0.3 | 20 Dec 2026 | Same app as 1.0.2. This README, and every build now gets its own release that is never overwritten |
-| 1.0.4 | 20 Dec 2026 | Name each run, ruck or walk; History screen to review, edit (name, miles, time, pack, note) and delete; the clock waits for GPS so indoor waiting never counts; Yuzu's GPS messages (location off, looking for you, indoors, lost you); rough Wi-Fi location while GPS warms up |
+Everything new, fixed, changed or removed in each version is in **[CHANGELOG.md](CHANGELOG.md)**, and each release on GitHub shows its own part of it.
 
 ## Ideas for later
 - Running Yuzu without the hidden workout (waiting until the app is settled)
