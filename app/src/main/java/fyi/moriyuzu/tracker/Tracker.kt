@@ -47,7 +47,16 @@ data class Snap(
     val waitMs: Long = 0,
     val locationOff: Boolean = false,
     val roughAcc: Float = -1f,
+    /** The mile he's in right now. Starts over at every mile and at every part of a planned session. */
+    val mileNo: Int = 1,
+    val mileMs: Long = 0,
+    val mileDistM: Double = 0.0,
+    val lastMileS: Int = 0,
 ) {
+    /** Average pace of the current mile, seconds per mile. Null for the first few steps, or while standing still. */
+    val milePaceS: Int?
+        get() = if (mileDistM < MILE_PACE_MIN_M) null
+        else ((mileMs / 1000.0) / (mileDistM / METERS_PER_MILE)).roundToInt().takeIf { it in 1..3599 }
     /** Seconds per mile over the main part only (whole session when there are no stages). */
     val avgPaceS: Int?
         get() = if (mainDistM > 80) ((mainMs / 1000.0) / (mainDistM / METERS_PER_MILE)).roundToInt() else null
@@ -55,6 +64,8 @@ data class Snap(
 }
 
 const val METERS_PER_MILE = 1609.344
+/** About 100 feet: enough for GPS to give a sane pace. */
+const val MILE_PACE_MIN_M = 30.0
 
 fun fmtTime(ms: Long): String {
     val s = (ms / 1000).toInt()
@@ -120,7 +131,7 @@ object Tracker {
             // the clock waits for GPS, so time spent indoors finding the sky never counts
             s = s.copy(waitMs = s.waitMs + dt)
         } else {
-            s = s.copy(movingMs = s.movingMs + dt)
+            s = s.copy(movingMs = s.movingMs + dt, mileMs = s.mileMs + dt)
             if (s.stage == Stage.MAIN || s.stage == Stage.FREE) s = s.copy(mainMs = s.mainMs + dt)
             when (s.repPhase) {
                 RepPhase.REP -> s = s.copy(repMs = s.repMs + dt)
@@ -167,7 +178,16 @@ object Tracker {
     }
 
     private fun addDistance(d: Double, speed: Double) {
-        s = s.copy(distM = s.distM + d)
+        s = s.copy(distM = s.distM + d, mileDistM = s.mileDistM + d)
+        if (s.mileDistM >= METERS_PER_MILE) {
+            // carry the few metres past the mile, and the time they took, into the next one
+            val over = s.mileDistM - METERS_PER_MILE
+            val overMs = if (speed > 0.5) (over / speed * 1000).toLong().coerceAtMost(s.mileMs) else 0L
+            s = s.copy(
+                mileNo = s.mileNo + 1, lastMileS = ((s.mileMs - overMs) / 1000.0).roundToInt(),
+                mileMs = overMs, mileDistM = over,
+            )
+        }
         if (s.stage == Stage.MAIN || s.stage == Stage.FREE) s = s.copy(mainDistM = s.mainDistM + d)
         // mile splits over the whole session
         while (s.distM >= (s.splits.size + 1) * METERS_PER_MILE) {
@@ -245,6 +265,7 @@ object Tracker {
     @Synchronized
     fun next() {
         val p = s.plan ?: return
+        if (s.stage == Stage.WARMUP || s.stage == Stage.MAIN) s = s.copy(mileNo = 1, mileMs = 0, mileDistM = 0.0, lastMileS = 0)
         when (s.stage) {
             Stage.WARMUP -> {
                 s = s.copy(stage = Stage.MAIN, repPhase = if (p.isIntervals) RepPhase.READY else RepPhase.NONE)

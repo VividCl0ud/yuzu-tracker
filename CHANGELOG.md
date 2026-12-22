@@ -2,6 +2,18 @@
 
 Every version of Yuzu Tracker and what changed in it. Each release on GitHub shows its own section from this file.
 
+## 1.0.5 (22 Dec 2026)
+
+### Changed
+- **The big number is now the average pace of the mile you're in.** It starts over at every mile, so mile 2 is only about mile 2. The label tells you which mile it is.
+- When you finish a mile, its pace stays up for a few seconds ("MILE 1 DONE") before the next one takes over.
+- On a planned session it works in the warm-up and cool-down too, and starts over at each part, so the warm-up never mixes into the main set.
+- The whole-run average is still on the finish screen and in Yuzu's mile call-outs.
+
+### Fixed
+- The pace shows up after about 100 feet instead of 260, and it says "starts after a few steps" until then, so the dashes don't look broken.
+- During a planned warm-up the pace stayed blank the whole time. Not any more.
+
 ## 1.0.4 (20 Dec 2026)
 
 ### New

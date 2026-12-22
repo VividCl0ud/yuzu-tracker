@@ -39,7 +39,7 @@ Walks never count toward running or rucking miles, shoe miles or celebrations, a
 
 ### Live screen
 - **The clock waits for GPS.** Time only starts once GPS has found you, so standing indoors never wrecks the pace. Until then Yuzu tells you what's going on (location off, looking for you, "are you indoors?", lost you for a sec).
-- **Big number: average pace.** For a planned session it's the main set only (warm-up and cool-down don't count). Otherwise it's the whole run, ruck or walk. It is never just the current mile.
+- **Big number: average pace of the mile you're in.** It shows up after about 100 feet and starts over at every mile. In a planned session it also starts over at the main set and the cool-down, so the warm-up never mixes in. The whole-run average is on the finish screen and in Yuzu's mile call-outs.
 - Time, miles, mile splits, rep progress bar and GPS status (accuracy in metres, or "GPS lost").
 - **Manual pause only.** Nothing pauses by itself.
 - Finish asks "Finish?" first, so a bumped button can't end a run.

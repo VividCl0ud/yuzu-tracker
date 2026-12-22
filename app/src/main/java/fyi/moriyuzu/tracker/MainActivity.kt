@@ -300,7 +300,14 @@ fun LiveScreen(st: Snap) {
         }
         if (st.paused) Text("PAUSED", color = Pink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
 
-        Stat(st.avgPaceS?.let { fmtSec(it) } ?: "--:--", if (st.hasStages) "avg pace /mi · main set" else "avg pace /mi · whole " + st.kind, big = true)
+        // the current mile only; for the first few steps of a new mile, the mile he just finished stays up
+        val pace = st.milePaceS
+        val part = if (st.hasStages) " · " + st.stage.label else ""
+        when {
+            pace != null -> Stat(fmtSec(pace), "avg pace · mile ${st.mileNo}$part", big = true)
+            st.lastMileS > 0 -> Stat(fmtSec(st.lastMileS), "mile ${st.mileNo - 1} done$part", big = true)
+            else -> Stat("--:--", "avg pace · starts after a few steps", big = true)
+        }
         Row(Modifier.fillMaxWidth()) {
             Stat(fmtTime(st.movingMs), "time", Modifier.weight(1f))
             Stat("%.2f".format(st.miles), "miles", Modifier.weight(1f))
