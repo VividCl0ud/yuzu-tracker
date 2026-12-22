@@ -58,6 +58,7 @@ Yuzu celebrates out loud after saving, and the summary screen shows a ★ for ea
 
 ### Names and history
 - Every run, ruck and walk gets a **name** on the save screen (it starts as something like "Sunday Evening Run").
+- Under the name there's a **comment** box for anything you want to say about it. It shows under the title in History, and you can add or change it there later. Yuzu's edits never touch it.
 - **History** (top of the home screen) lists the last 120 days of runs, rucks and walks, including ones Yuzu logged. Filter by kind, tap one to see everything, **edit** its name, miles, time, pack weight or note, or **delete** it.
 - Edits go through the dashboard's own update path, so target checks and plan links stay correct.
 

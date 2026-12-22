@@ -2,6 +2,16 @@
 
 Every version of Yuzu Tracker and what changed in it. Each release on GitHub shows its own section from this file.
 
+## 1.0.6 (22 Dec 2026)
+
+### New
+- **A comment under the title.** The save screen has a Comment box right under the name, for runs, rucks and walks.
+- History shows the comment under each title. Tap a workout, even an old one, to add or change its comment.
+- Comments are kept apart from the note with the splits, so nothing overwrites them.
+
+### Changed
+- When you open a workout from History, its name and comment are now at the top.
+
 ## 1.0.5 (22 Dec 2026)
 
 ### Changed

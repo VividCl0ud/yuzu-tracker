@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,7 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,6 +111,17 @@ fun Stat(value: String, label: String, modifier: Modifier = Modifier, big: Boole
         Text(value, fontSize = if (big) 64.sp else 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
         Label(label)
     }
+}
+
+/** The box under a workout's title. */
+@Composable
+fun CommentBox(value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { onChange(it.take(1000)) },
+        label = { Text("Comment") }, placeholder = { Text("How was it?", color = Muted) },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        maxLines = 6, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
+    )
 }
 
 fun nextMilestone(total: Double, list: JSONArray?): Int? {
@@ -395,6 +409,7 @@ fun SummaryScreen(st: Snap, prefs: Prefs) {
     var busy by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(Tracker.defaultName()) }
+    var comment by remember { mutableStateOf("") }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -415,11 +430,13 @@ fun SummaryScreen(st: Snap, prefs: Prefs) {
                 value = name, onValueChange = { name = it.take(80) },
                 label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth()
             )
+            CommentBox(comment) { comment = it }
             if (status.isNotEmpty()) Text(status, color = Muted)
             BigButton(if (busy) "SAVING…" else "SAVE", Modifier.fillMaxWidth()) {
                 if (busy) return@BigButton
                 busy = true
                 Tracker.name = name
+                Tracker.comment = comment
                 val j = Tracker.toJson()
                 Store.save(ctx, j)
                 scope.launch {
@@ -624,6 +641,8 @@ fun HistoryScreen(prefs: Prefs, close: () -> Unit) {
                     Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
                     Text(kindLabel(it.optString("kind")).uppercase(), color = Pink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
+                if (it.optString("comment").isNotBlank())
+                    Text(it.optString("comment"), color = Color.White, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOf(it.optString("day"), "%.2f mi".format(mi), if (sec > 0) fmtSec(sec) else "", pace).filter { s -> s.isNotEmpty() }.joinToString(" · "),
                     color = Muted
@@ -640,6 +659,7 @@ fun EditScreen(prefs: Prefs, item: JSONObject, close: () -> Unit, changed: () ->
     val scope = rememberCoroutineScope()
     val kind = item.optString("kind")
     var name by remember { mutableStateOf(item.optString("name")) }
+    var comment by remember { mutableStateOf(item.optString("comment")) }
     var miles by remember { mutableStateOf(if (item.isNull("distance_mi")) "" else item.optDouble("distance_mi").toString()) }
     var time by remember { mutableStateOf(if (item.optInt("duration_s") > 0) fmtSec(item.optInt("duration_s")) else "") }
     var note by remember { mutableStateOf(item.optString("note")) }
@@ -669,6 +689,9 @@ fun EditScreen(prefs: Prefs, item: JSONObject, close: () -> Unit, changed: () ->
             TextButton(onClick = close) { Text("Back", color = Muted) }
         }
 
+        OutlinedTextField(name, { name = it.take(80) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        CommentBox(comment) { comment = it }
+
         Box2 {
             Label("Details")
             val lines = mutableListOf<String>()
@@ -682,7 +705,6 @@ fun EditScreen(prefs: Prefs, item: JSONObject, close: () -> Unit, changed: () ->
             Text(if (lines.isEmpty()) "Nothing else recorded." else lines.joinToString("\n"), color = Color.White)
         }
 
-        OutlinedTextField(name, { name = it.take(80) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(miles, { miles = it }, label = { Text("Miles") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(time, { time = it }, label = { Text("Time (mm:ss or h:mm:ss)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (kind == "ruck") OutlinedTextField(pack, { pack = it }, label = { Text("Pack (lb)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -690,7 +712,7 @@ fun EditScreen(prefs: Prefs, item: JSONObject, close: () -> Unit, changed: () ->
         if (msg.isNotEmpty()) Text(msg, color = Pink)
 
         BigButton(if (busy) "SAVING..." else "SAVE CHANGES", Modifier.fillMaxWidth()) {
-            val c = JSONObject().put("name", name)
+            val c = JSONObject().put("name", name).put("comment", comment)
             val mi = miles.trim().toDoubleOrNull()
             if (miles.isNotBlank() && mi == null) { msg = "Miles must be a number, like 3.1"; return@BigButton }
             if (mi != null) c.put("distance_mi", mi)

@@ -291,7 +291,7 @@ object Tracker {
     }
 
     @Synchronized
-    fun reset() { s = Snap(); name = ""; publish() }
+    fun reset() { s = Snap(); name = ""; comment = ""; publish() }
 
     /** "Sunday Evening Run": the name the summary screen starts with. */
     fun defaultName(): String {
@@ -303,6 +303,8 @@ object Tracker {
 
     /** The finished session, as sent to the dashboard (app_log). */
     var name: String = ""
+    /** What he wrote under the title. Kept apart from the note, which the app fills with splits. */
+    var comment: String = ""
 
     fun toJson(): JSONObject {
         val x = s
@@ -314,6 +316,7 @@ object Tracker {
         return JSONObject()
             .put("session_id", x.sessionId)
             .put("name", name.trim())
+            .put("comment", comment.trim())
             .put("kind", x.kind)
             .put("day", x.day)
             .put("distance_mi", (x.miles * 100).roundToInt() / 100.0)
