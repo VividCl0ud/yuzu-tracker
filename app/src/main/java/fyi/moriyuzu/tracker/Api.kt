@@ -45,6 +45,10 @@ object Api {
     fun appEdit(p: Prefs, change: JSONObject): JSONObject =
         post(p.dashboardUrl + "/run", p.dashboardKey, JSONObject(change.toString()).put("action", "app_edit"))
 
+    /** Sends nights of sleep. Sending the same night twice just replaces it. */
+    fun appSleep(p: Prefs, nights: JSONArray): JSONObject =
+        post(p.dashboardUrl + "/run", p.dashboardKey, JSONObject().put("action", "app_sleep").put("nights", nights), 30000)
+
     /** Asks the yuzu-voice Worker for an MP3 of Yuzu saying [text]. Returns the file, or throws. */
     fun yuzuSpeech(p: Prefs, text: String, out: File): File {
         val c = URL(p.voiceUrl + "/v1/audio/speech").openConnection() as HttpURLConnection

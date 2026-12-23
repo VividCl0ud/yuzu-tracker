@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -247,6 +250,8 @@ fun HomeScreen(prefs: Prefs, openSettings: () -> Unit, openHistory: () -> Unit) 
             }
         }
 
+        SleepCard(prefs)
+
         if (kind == "run" && plan != null && !plan.done) {
             BigButton("START TODAY'S SESSION", Modifier.fillMaxWidth()) { begin(true) }
             OutlinedButton(onClick = { begin(false) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp)) {
@@ -276,6 +281,57 @@ fun shoeLine(state: JSONObject?, kind: String): String {
         if (s.optString("kind") == kind) return s.optString("name") + " · " + s.optDouble("miles") + " mi"
     }
     return "No shoes set"
+}
+
+/** Last night from the band, or the button that connects it. */
+@Composable
+fun SleepCard(prefs: Prefs) {
+    val ctx = LocalContext.current
+    var ready by remember { mutableStateOf<Boolean?>(null) }
+    var background by remember { mutableStateOf(false) }
+    var night by remember { mutableStateOf<Sleep.Night?>(null) }
+    var msg by remember { mutableStateOf("") }
+    var asked by remember { mutableStateOf(false) }
+    var again by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(again) {
+        try {
+            val g = withContext(Dispatchers.IO) { Sleep.granted(ctx) }
+            ready = Sleep.SLEEP in g
+            background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in g
+            if (ready == true) {
+                msg = "Checking..."
+                if (background) Sleep.schedule(ctx)
+                night = withContext(Dispatchers.IO) { Sleep.sync(ctx, prefs) }
+                msg = if (night == null) "No sleep yet. Open Google Health so your band syncs, then tap Check again." else "Sent to the dashboard \u2713"
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            ready = ready ?: false
+            msg = "Couldn't send your sleep: ${e.message}. It's still safe on the phone."
+        }
+    }
+    val ask = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { got ->
+        asked = true
+        if (Sleep.SLEEP !in got) msg = "Sleep wasn't allowed. You can also turn it on in Health Connect, under App permissions, Yuzu Tracker."
+        again++
+    }
+
+    Box2 {
+        Label("Sleep")
+        night?.let { Text(Sleep.line(it), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        if (msg.isNotEmpty()) Text(msg, color = Muted)
+        when {
+            !Sleep.available(ctx) -> Text("Health Connect isn't available on this phone.", color = Muted)
+            ready == false -> {
+                Text("Let Yuzu see how you slept. It reads your band's sleep and heart numbers, nothing else.", color = Color.White)
+                TextButton(onClick = { ask.launch(Sleep.PERMISSIONS) }) { Text("Connect sleep", color = Pink, fontWeight = FontWeight.Bold) }
+            }
+            ready == true -> Row {
+                TextButton(onClick = { again++ }) { Text("Check again", color = Pink) }
+                if (!background && !asked) TextButton(onClick = { ask.launch(Sleep.PERMISSIONS) }) { Text("Allow in the background", color = Pink) }
+            }
+        }
+    }
 }
 
 @Composable

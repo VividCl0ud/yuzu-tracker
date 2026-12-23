@@ -37,6 +37,10 @@ class Prefs(context: Context) {
     var lastKind: String
         get() = p.getString("last_kind", "run") ?: "run"
         set(v) = p.edit().putString("last_kind", v).apply()
+    /** False until the first sleep reached the dashboard, so the first send covers about a month. */
+    var sleepSentOnce: Boolean
+        get() = p.getBoolean("sleep_sent_once", false)
+        set(v) = p.edit().putBoolean("sleep_sent_once", v).apply()
 
     val ready: Boolean get() = dashboardUrl.startsWith("https://") && dashboardKey.length >= 32
 
