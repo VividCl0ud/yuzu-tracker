@@ -70,6 +70,11 @@ Yuzu celebrates out loud after saving, and the summary screen shows a ★ for ea
 
 Every run or ruck logged after that, by the app or by Yuzu, adds to them. Walks add nothing.
 
+### Sleep
+- The band's own app (Google Health for the Fitbit Air) writes each night into Android's **Health Connect**. The Sleep card reads it there and sends it to the dashboard (`app_sleep`), where Yuzu's Workout Lookup tool can see it.
+- Any band or watch whose app writes sleep to Health Connect works the same way.
+- It sends when the app opens, and about every 3 hours in the background if that's allowed. The first send covers about a month. Sending a night again replaces it.
+
 ### Never loses a run
 - Pressing Save writes the session to the phone **first**, then sends it.
 - No signal: it stays on the phone and sends itself the next time the app opens.
@@ -86,6 +91,7 @@ The app doesn't ask how it felt. After a run, Running Yuzu sees in `running_toda
 Yuzu Tracker (phone)
    │  POST /run  { action: "app_state" }   → today's plan, records, shoes
    │  POST /run  { action: "app_log" }     → save a run / ruck / walk
+   │  POST /run  { action: "app_sleep" }   → save nights of sleep
    ▼
 yuzu-pullups Worker (Cloudflare) + D1 database
    │  run_log · ruck_log · walk_log · app_sessions · shoes · run_plan
@@ -132,6 +138,7 @@ Yuzu Tracker ──► yuzu-voice Worker ──► Fish Audio   (her voice)
 | `Voice.kt` | Yuzu's voice (yuzu-voice relay) with the phone voice as backup |
 | `Api.kt` | Talks to the dashboard Worker and the voice relay |
 | `Store.kt` | Sessions waiting to send |
+| `Sleep.kt` | Reads sleep from Health Connect, sends it, background sync, privacy page |
 | `MainActivity.kt` | All screens: Home, Live, Summary, Settings |
 | `Prefs.kt` | Settings on the phone |
 

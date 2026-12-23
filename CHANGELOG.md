@@ -2,6 +2,13 @@
 
 Every version of Yuzu Tracker and what changed in it. Each release on GitHub shows its own section from this file.
 
+## 1.0.7 (23 Dec 2026)
+
+### New
+- **Sleep.** A Sleep card on the home screen reads last night from your band and sends it to the dashboard, so Yuzu can see it. Tap **Connect sleep** once to allow it.
+- It reads time asleep, bedtime, wake time, stages, sleeping heart rate, resting heart rate and HRV. It only reads: it never changes anything in Health Connect.
+- With background access allowed, it sends your sleep a few times a day without opening the app.
+
 ## 1.0.6 (22 Dec 2026)
 
 ### New
